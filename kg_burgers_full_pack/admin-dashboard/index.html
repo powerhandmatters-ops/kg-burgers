@@ -1,0 +1,117 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KG BURGERS | Admin</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head>
+<body>
+  <main class="app-shell">
+
+    <section class="brand-panel">
+      <img src="../assets/kg_burgers_logo.jpg" alt="KG BURGERS Logo">
+      <div class="brand-title">
+        <span class="brand-kg">KG</span>
+        <span class="brand-burgers">BURGERS</span>
+        <small>FLEET & DELIVERY MANAGEMENT</small>
+      </div>
+    </section>
+
+    <section id="loginCard" class="panel login">
+      <h2>ADMIN LOGIN</h2>
+      <p class="muted">Welcome back. Sign in to continue.</p>
+      <input id="email" type="email" placeholder="Admin email">
+      <input id="password" type="password" placeholder="Password">
+      <button id="loginBtn">SIGN IN</button>
+      <p id="message"></p>
+    </section>
+
+    <section id="dashboard" class="hidden">
+
+      <div class="toolbar">
+        <div>
+          <h2>Dashboard</h2>
+          <p class="muted">KG BURGERS Management Center</p>
+        </div>
+        <button id="logoutBtn" class="secondary">Sign out</button>
+      </div>
+
+      <div class="stats">
+        <article><b id="driverCount">0</b><span>Drivers</span></article>
+        <article><b id="activeCount">0</b><span>On Duty</span></article>
+        <article><b id="deliveryCount">0</b><span>Open Deliveries</span></article>
+        <article><b id="todayCount">0</b><span>Delivered Today</span></article>
+      </div>
+
+      <div class="grid">
+        <section class="panel">
+          <h3>Add Driver</h3>
+          <div class="formgrid">
+            <input id="driverName" placeholder="Full name">
+            <input id="driverPhone" placeholder="Phone">
+            <input id="driverEmail" type="email" placeholder="Driver email">
+            <input id="driverPassword" type="password" placeholder="Temporary password">
+            <select id="driverLanguage">
+              <option value="en">English</option>
+              <option value="si">Sinhala</option>
+            </select>
+          </div>
+          <button id="addDriverBtn">ADD DRIVER</button>
+          <p id="driverMessage"></p>
+        </section>
+
+        <section class="panel">
+          <h3>Create Delivery</h3>
+          <div class="formgrid">
+            <input id="customerName" placeholder="Customer name">
+            <input id="customerPhone" placeholder="Phone">
+            <input id="deliveryAddress" placeholder="Delivery address">
+            <textarea id="deliveryNotes" placeholder="Order notes"></textarea>
+            <select id="driverSelect">
+              <option value="">Unassigned</option>
+            </select>
+          </div>
+          <button id="createDelivery">CREATE DELIVERY</button>
+          <p id="deliveryMessage"></p>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="toolbar">
+          <h3>Drivers</h3>
+          <button id="refreshBtn" class="secondary">Refresh</button>
+        </div>
+        <div class="tableWrap" id="driversList"></div>
+      </section>
+
+      <section class="panel">
+        <div class="toolbar">
+          <h3>Deliveries & Reports</h3>
+          <div>
+            <input id="fromDate" type="date">
+            <input id="toDate" type="date">
+            <button id="reportBtn" class="secondary">Filter Report</button>
+            <button id="csvBtn" class="secondary">Export CSV</button>
+          </div>
+        </div>
+        <div class="tableWrap" id="deliveriesList"></div>
+      </section>
+
+      <section class="panel">
+        <h3>Live Driver GPS</h3>
+        <div id="map"></div>
+        <div class="tableWrap" id="gpsList"></div>
+      </section>
+
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
