@@ -8,6 +8,8 @@
   --line: #303030;
   --text: #f7f4ec;
   --muted: #999;
+  --red: #e35d5d;
+  --green: #4caf70;
 }
 
 * {
@@ -132,10 +134,28 @@ button:hover {
   transform: translateY(-1px);
 }
 
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
 button.secondary {
   background: #292929;
   color: var(--gold);
   border: 1px solid #494949;
+}
+
+button.danger {
+  background: #512323;
+  color: #ffaaaa;
+  border: 1px solid #813d3d;
+}
+
+button.success {
+  background: #183d27;
+  color: #9be4b1;
+  border: 1px solid #34744b;
 }
 
 .toolbar {
@@ -191,7 +211,7 @@ button.secondary {
 table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 650px;
+  min-width: 750px;
 }
 
 th {
@@ -203,10 +223,55 @@ th {
 th, td {
   padding: 13px;
   border-bottom: 1px solid var(--line);
+  vertical-align: middle;
 }
 
 td {
   color: #ddd;
+}
+
+.status-active {
+  display: inline-block;
+  color: #9be4b1;
+  background: #183d27;
+  border: 1px solid #34744b;
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.status-inactive {
+  display: inline-block;
+  color: #ffaaaa;
+  background: #512323;
+  border: 1px solid #813d3d;
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.action-buttons {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.action-buttons button {
+  padding: 8px 11px;
+  font-size: 11px;
+}
+
+.reportControls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.reportControls input {
+  width: 150px;
 }
 
 #map {
@@ -214,6 +279,12 @@ td {
   height: 390px;
   border-radius: 12px;
   background: #222;
+  z-index: 1;
+}
+
+.gps-popup {
+  color: #111;
+  line-height: 1.5;
 }
 
 .hidden {
@@ -256,4 +327,54 @@ td {
   .brand-burgers {
     font-size: 21px;
   }
+
+  .reportControls {
+    width: 100%;
+  }
+
+  .reportControls input {
+    width: 100%;
+  }
+}
+/* GPS HISTORY */
+
+.history-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 18px 0;
+    align-items: center;
+}
+
+.history-controls select,
+.history-controls input {
+    background: #111;
+    color: #fff;
+    border: 1px solid #b68b22;
+    border-radius: 6px;
+    padding: 11px;
+    min-width: 150px;
+}
+
+.history-controls button {
+    background: #eab82f;
+    color: #111;
+    border: none;
+    border-radius: 6px;
+    padding: 12px 18px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.history-controls button:hover {
+    background: #ffd45c;
+}
+
+#historyMessage {
+    color: #eab82f;
+    margin: 10px 0;
+}
+
+#historyList {
+    overflow-x: auto;
 }

@@ -1,26 +1,27 @@
 
 /* =====================================================
    KG BURGERS ADMIN DASHBOARD
-   Existing Supabase schema preserved.
+   Supabase + Driver Management + Deliveries + GPS
    ===================================================== */
 
 (() => {
   "use strict";
 
   const cfg = window.KG_CONFIG || {};
-
   const $ = id => document.getElementById(id);
 
- const requiredIds = [
-  "loginCard", "dashboard", "email", "password",
-  "loginBtn", "message", "logoutBtn", "refreshBtn",
-  "driverCount", "activeCount", "deliveryCount",
-  "driversList", "deliveriesList"
-];
+  const requiredIds = [
+    "loginCard", "dashboard", "email", "password",
+    "loginBtn", "message", "logoutBtn", "refreshBtn",
+    "driverCount", "activeCount", "deliveryCount",
+    "todayCount", "driversList", "deliveriesList",
+    "driverSelect", "map", "gpsList"
+  ];
+
   const missing = requiredIds.filter(id => !$(id));
 
   if (missing.length) {
-    console.error("KG BURGERS: Missing HTML elements:", missing);
+    console.error("Missing HTML elements:", missing);
     return;
   }
 
@@ -41,9 +42,13 @@
 
   let currentUser = null;
   let allDeliveries = [];
+  let allDrivers = [];
   let isLoading = false;
+  let map = null;
+  let gpsMarkers = [];
+  let refreshTimer = null;
 
-  /* HELPERS */
+  /* ================= HELPERS ================= */
 
   const say = (id, message, error = false) => {
     const element = $(id);
@@ -77,25 +82,25 @@
     }
   };
 
-  function statusLabel(status) {
-    const value = String(status || "pending")
-      .replace(/_/g, " ");
+  const formatDate = value => {
+    if (!value) return "—";
 
-    return esc(value.toUpperCase());
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return "—";
+
+    return date.toLocaleString();
+  };
+
+  const statusLabel = status =>
+    esc(String(status || "pending").replace(/_/g, " ").toUpperCase());
+
+  function isDriverActive(driver) {
+    return driver.is_active === true &&
+      driver.profiles?.is_active === true;
   }
 
- /* PASSWORD VISIBILITY */
-
-if ($("togglePassword")) {
-  $("togglePassword").addEventListener("click", () => {
-    const password = $("password");
-    const visible = password.type === "password";
-
-    password.type = visible ? "text" : "password";
-    $("togglePassword").textContent = visible ? "HIDE" : "SHOW";
-  });
-}
-  /* LOGIN */
+  /* ================= LOGIN ================= */
 
   async function login(event) {
     event.preventDefault();
@@ -124,7 +129,6 @@ if ($("togglePassword")) {
     } catch (error) {
       console.error("Login error:", error);
       say("message", error.message || "Login failed.", true);
-
       await sb.auth.signOut();
 
     } finally {
@@ -132,15 +136,9 @@ if ($("togglePassword")) {
     }
   }
 
-  const loginForm = $("loginForm");
-
-if (loginForm) {
-  loginForm.addEventListener("submit", login);
-} else {
   $("loginBtn").addEventListener("click", login);
-}
 
-  /* ADMIN VERIFICATION */
+  /* ================= ADMIN VERIFICATION ================= */
 
   async function showDashboard() {
     try {
@@ -150,14 +148,14 @@ if (loginForm) {
       } = await sb.auth.getUser();
 
       if (error || !user) {
-        throw error || new Error("Session expired. Please sign in.");
+        throw error || new Error("Session expired.");
       }
 
-      const { data: profile, error: profileError } =
-        await sb.from("profiles")
-          .select("role,is_active")
-          .eq("id", user.id)
-          .single();
+      const { data: profile, error: profileError } = await sb
+        .from("profiles")
+        .select("role,is_active")
+        .eq("id", user.id)
+        .single();
 
       if (profileError) throw profileError;
 
@@ -176,7 +174,25 @@ if (loginForm) {
 
       say("message", "");
 
+      initializeMap();
+
       await refresh();
+
+      if (refreshTimer) clearInterval(refreshTimer);
+
+      // Refresh dashboard data periodically
+      refreshTimer = setInterval(async () => {
+        if (currentUser && !isLoading) {
+          try {
+            await Promise.all([
+              loadActiveDuties(),
+              loadGPS()
+            ]);
+          } catch (error) {
+            console.error("Automatic refresh error:", error);
+          }
+        }
+      }, 30000);
 
     } catch (error) {
       console.error("Admin verification:", error);
@@ -188,10 +204,10 @@ if (loginForm) {
     }
   }
 
-  /* DASHBOARD REFRESH */
+  /* ================= REFRESH ================= */
 
   async function refresh() {
-    if (isLoading) return;
+    if (isLoading || !currentUser) return;
 
     isLoading = true;
     setButtonLoading("refreshBtn", true, "REFRESHING...");
@@ -200,7 +216,8 @@ if (loginForm) {
       await Promise.all([
         loadDrivers(),
         loadDeliveries(),
-        loadActiveDuties()
+        loadActiveDuties(),
+        loadGPS()
       ]);
 
     } catch (error) {
@@ -214,7 +231,7 @@ if (loginForm) {
 
   $("refreshBtn").addEventListener("click", refresh);
 
-  /* LOAD DRIVERS */
+  /* ================= LOAD DRIVERS ================= */
 
   async function loadDrivers() {
     const { data, error } = await sb
@@ -224,8 +241,9 @@ if (loginForm) {
         profile_id,
         vehicle_id,
         is_active,
-        profiles(full_name,phone,is_active),
-        vehicles(registration_no)
+        created_at,
+        profiles(full_name,phone,is_active,preferred_language),
+        vehicles(registration_no,vehicle_type)
       `)
       .order("created_at", { ascending: false });
 
@@ -235,24 +253,39 @@ if (loginForm) {
       throw error;
     }
 
-    const drivers = data || [];
+    allDrivers = data || [];
 
-    $("driverCount").textContent = drivers.length;
+    // Populate GPS history driver filter
+const historyDriver = $("historyDriver");
 
-    const activeDrivers = drivers.filter(driver =>
-      driver.is_active !== false &&
-      driver.profiles?.is_active !== false
-    );
+if (historyDriver) {
+    const selectedDriver = historyDriver.value;
+
+    historyDriver.innerHTML =
+        '<option value="">All Drivers</option>' +
+        allDrivers.map(driver => `
+            <option value="${esc(driver.id)}">
+                ${esc(driver.profiles?.full_name || "Driver")}
+                - ${esc(driver.vehicles?.registration_no || "No vehicle")}
+            </option>
+        `).join("");
+
+    historyDriver.value = selectedDriver;
+}
+    $("driverCount").textContent = allDrivers.length;
+
+    const activeDrivers = allDrivers.filter(isDriverActive);
 
     $("driverSelect").innerHTML =
-      '<option value="">Choose driver</option>' +
+      '<option value="">Unassigned</option>' +
       activeDrivers.map(driver => `
         <option value="${esc(driver.id)}">
           ${esc(driver.profiles?.full_name || "Driver")}
+          - ${esc(driver.vehicles?.registration_no || "No vehicle")}
         </option>
       `).join("");
 
-    if (!drivers.length) {
+    if (!allDrivers.length) {
       $("driversList").textContent = "No drivers added yet.";
       return;
     }
@@ -261,27 +294,39 @@ if (loginForm) {
       <table>
         <thead>
           <tr>
-            <th>DRIVER NAME</th>
+            <th>DRIVER</th>
             <th>PHONE</th>
-            <th>VEHICLE</th>
+            <th>VEHICLE NUMBER</th>
+            <th>VEHICLE TYPE</th>
             <th>STATUS</th>
+            <th>ACTION</th>
           </tr>
         </thead>
         <tbody>
-          ${drivers.map(driver => {
-            const active =
-              driver.is_active !== false &&
-              driver.profiles?.is_active !== false;
+          ${allDrivers.map(driver => {
+            const active = isDriverActive(driver);
 
             return `
               <tr>
                 <td>${esc(driver.profiles?.full_name || "Driver")}</td>
                 <td>${esc(driver.profiles?.phone || "—")}</td>
-                <td>${esc(driver.vehicles?.registration_no || "Not assigned")}</td>
+                <td>${esc(driver.vehicles?.registration_no || "—")}</td>
+                <td>${esc(driver.vehicles?.vehicle_type || "—")}</td>
                 <td>
                   <span class="${active ? "status-active" : "status-inactive"}">
                     ${active ? "ACTIVE" : "INACTIVE"}
                   </span>
+                </td>
+                <td>
+                  <div class="action-buttons">
+                    <button
+                      class="${active ? "danger" : "success"}"
+                      data-driver-action="${active ? "deactivate" : "activate"}"
+                      data-driver-id="${esc(driver.id)}"
+                    >
+                      ${active ? "DEACTIVATE" : "ACTIVATE"}
+                    </button>
+                  </div>
                 </td>
               </tr>
             `;
@@ -291,7 +336,73 @@ if (loginForm) {
     `;
   }
 
-  /* LOAD ACTIVE DUTIES */
+  /* ================= ACTIVATE / DEACTIVATE ================= */
+
+  $("driversList").addEventListener("click", async event => {
+    const button = event.target.closest("[data-driver-action]");
+
+    if (!button) return;
+
+    const driverId = button.dataset.driverId;
+    const action = button.dataset.driverAction;
+    const isActive = action === "activate";
+
+    const driver = allDrivers.find(item => item.id === driverId);
+
+    if (!driver) return;
+
+    const name = driver.profiles?.full_name || "this driver";
+
+    const confirmed = confirm(
+      isActive
+        ? `Activate ${name}?`
+        : `Deactivate ${name}?`
+    );
+
+    if (!confirmed) return;
+
+    button.disabled = true;
+    button.textContent = "PLEASE WAIT...";
+
+    try {
+      const { data, error } = await sb.functions.invoke(
+        "set-driver-status",
+        {
+          body: {
+            driver_id: driverId,
+            is_active: isActive
+          }
+        }
+      );
+
+      if (error) {
+        let message = error.message;
+
+        if (error.context?.json) {
+          const response = await error.context.json().catch(() => null);
+          message = response?.message || response?.error || message;
+        }
+
+        throw new Error(message);
+      }
+
+      if (data?.success !== true) {
+        throw new Error(data?.message || "Status update failed.");
+      }
+
+      alert(data.message || "Driver status updated.");
+
+      await refresh();
+
+    } catch (error) {
+      console.error("Driver status error:", error);
+      alert("Could not update driver: " + error.message);
+      await loadDrivers();
+
+    }
+  });
+
+  /* ================= ACTIVE DUTIES ================= */
 
   async function loadActiveDuties() {
     const { data, error } = await sb
@@ -308,32 +419,52 @@ if (loginForm) {
     $("activeCount").textContent = (data || []).length;
   }
 
-  /* LOAD DELIVERIES */
+  /* ================= LOAD DELIVERIES ================= */
 
   async function loadDeliveries() {
-    const { data, error } = await sb
-      .from("deliveries")
-      .select(`
-        id,
-        customer_name,
-        customer_phone,
-        delivery_address,
-        status,
-        driver_id,
-        created_at,
-        drivers(profiles(full_name))
-      `)
-      .order("created_at", { ascending: false })
-      .limit(100);
+    let results = [];
+    let start = 0;
+    const pageSize = 1000;
 
-    if (error) {
-      $("deliveriesList").textContent =
-        "Could not load deliveries: " + error.message;
-      throw error;
+    while (true) {
+      const { data, error } = await sb
+        .from("deliveries")
+        .select(`
+          id,
+          customer_name,
+          customer_phone,
+          delivery_address,
+          notes,
+          status,
+          driver_id,
+          created_at,
+          delivered_at,
+          drivers(profiles(full_name))
+        `)
+        .order("created_at", { ascending: false })
+        .range(start, start + pageSize - 1);
+
+      if (error) {
+        $("deliveriesList").textContent =
+          "Could not load deliveries: " + error.message;
+        throw error;
+      }
+
+      const page = data || [];
+      results = results.concat(page);
+
+      if (page.length < pageSize) break;
+
+      start += pageSize;
     }
 
-    allDeliveries = data || [];
+    allDeliveries = results;
 
+    updateDeliveryStats();
+    renderDeliveries();
+  }
+
+  function updateDeliveryStats() {
     $("deliveryCount").textContent =
       allDeliveries.filter(delivery =>
         !["delivered", "cancelled"].includes(
@@ -341,64 +472,149 @@ if (loginForm) {
         )
       ).length;
 
-    renderDeliveries();
+    const today = new Date();
+    const todayString = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, "0"),
+      String(today.getDate()).padStart(2, "0")
+    ].join("-");
+
+    const deliveredToday = allDeliveries.filter(delivery => {
+      if (String(delivery.status).toLowerCase() !== "delivered") {
+        return false;
+      }
+
+      if (!delivery.delivered_at) return false;
+
+      const date = new Date(delivery.delivered_at);
+
+      const localDate = [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0")
+      ].join("-");
+
+      return localDate === todayString;
+    });
+
+    $("todayCount").textContent = deliveredToday.length;
   }
 
- /* DELIVERY SEARCH */
+  /* ================= DELIVERY REPORT ================= */
 
-function renderDeliveries() {
-  const searchBox = $("deliverySearch");
-  const query = searchBox ? searchBox.value.trim().toLowerCase() : "";
+  function getFilteredDeliveries() {
+    const from = $("fromDate")?.value || "";
+    const to = $("toDate")?.value || "";
 
-  const filtered = allDeliveries.filter(delivery => {
-    const searchable = [
-      delivery.customer_name,
-      delivery.customer_phone,
-      delivery.delivery_address,
-      delivery.status,
-      delivery.drivers?.profiles?.full_name
-    ].join(" ").toLowerCase();
+    return allDeliveries.filter(delivery => {
+      const date = String(delivery.created_at || "").slice(0, 10);
 
-    return searchable.includes(query);
+      if (from && date < from) return false;
+      if (to && date > to) return false;
+
+      return true;
+    });
+  }
+
+  function renderDeliveries() {
+    const filtered = getFilteredDeliveries();
+
+    if (!filtered.length) {
+      $("deliveriesList").textContent = "No matching deliveries found.";
+      return;
+    }
+
+    $("deliveriesList").innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>DATE</th>
+            <th>CUSTOMER</th>
+            <th>PHONE</th>
+            <th>ADDRESS</th>
+            <th>DRIVER</th>
+            <th>STATUS</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filtered.map(delivery => `
+            <tr>
+              <td>${esc(formatDate(delivery.created_at))}</td>
+              <td>${esc(delivery.customer_name)}</td>
+              <td>${esc(delivery.customer_phone || "—")}</td>
+              <td>${esc(delivery.delivery_address)}</td>
+              <td>${esc(delivery.drivers?.profiles?.full_name || "Unassigned")}</td>
+              <td>${statusLabel(delivery.status)}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  $("reportBtn")?.addEventListener("click", renderDeliveries);
+
+  $("fromDate")?.addEventListener("change", renderDeliveries);
+  $("toDate")?.addEventListener("change", renderDeliveries);
+
+  /* ================= CSV EXPORT ================= */
+
+  $("csvBtn")?.addEventListener("click", () => {
+    const rows = getFilteredDeliveries();
+
+    if (!rows.length) {
+      alert("No delivery records to export.");
+      return;
+    }
+
+    const headers = [
+      "Delivery ID",
+      "Created Date",
+      "Customer",
+      "Phone",
+      "Address",
+      "Driver",
+      "Status",
+      "Delivered Date",
+      "Notes"
+    ];
+
+    const csvEscape = value =>
+      '"' + String(value ?? "").replace(/"/g, '""') + '"';
+
+    const lines = [
+      headers.map(csvEscape).join(","),
+      ...rows.map(delivery => [
+        delivery.id,
+        delivery.created_at,
+        delivery.customer_name,
+        delivery.customer_phone,
+        delivery.delivery_address,
+        delivery.drivers?.profiles?.full_name || "Unassigned",
+        delivery.status,
+        delivery.delivered_at,
+        delivery.notes
+      ].map(csvEscape).join(","))
+    ];
+
+    const blob = new Blob(
+      ["\uFEFF" + lines.join("\r\n")],
+      { type: "text/csv;charset=utf-8;" }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "kg-burgers-delivery-report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    URL.revokeObjectURL(url);
   });
 
-  if (!filtered.length) {
-    $("deliveriesList").textContent =
-      query ? "No matching deliveries found." : "No deliveries yet.";
-    return;
-  }
-
-  $("deliveriesList").innerHTML = `
-    <table>
-      <thead>
-        <tr>
-          <th>CUSTOMER</th>
-          <th>PHONE</th>
-          <th>ADDRESS</th>
-          <th>DRIVER</th>
-          <th>STATUS</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${filtered.map(delivery => `
-          <tr>
-            <td>${esc(delivery.customer_name)}</td>
-            <td>${esc(delivery.customer_phone || "—")}</td>
-            <td>${esc(delivery.delivery_address)}</td>
-            <td>${esc(delivery.drivers?.profiles?.full_name || "Unassigned")}</td>
-            <td>${statusLabel(delivery.status)}</td>
-          </tr>
-        `).join("")}
-      </tbody>
-    </table>
-  `;
-}
-
-if ($("deliverySearch")) {
-  $("deliverySearch").addEventListener("input", renderDeliveries);
-}
-
-  /* ADD DRIVER */
+  /* ================= ADD DRIVER ================= */
 
   $("addDriverBtn").addEventListener("click", async () => {
     const full_name = $("driverName").value.trim();
@@ -406,18 +622,26 @@ if ($("deliverySearch")) {
     const email = $("driverEmail").value.trim();
     const password = $("driverPassword").value;
     const preferred_language = $("driverLanguage").value;
+    const registration_no = $("vehicleRegistration").value.trim();
+    const vehicle_type = $("vehicleType").value;
 
-    if (!full_name || !email || password.length < 8) {
+    if (
+      !full_name ||
+      !email ||
+      password.length < 8 ||
+      !registration_no ||
+      !vehicle_type
+    ) {
       say(
         "driverMessage",
-        "Enter name, email and a password with at least 8 characters.",
+        "Enter name, email, password (minimum 8 characters), vehicle number and vehicle type.",
         true
       );
       return;
     }
 
     setButtonLoading("addDriverBtn", true, "CREATING ACCOUNT...");
-    say("driverMessage", "Creating driver account...");
+    say("driverMessage", "Creating driver and vehicle...");
 
     try {
       const { data, error } = await sb.functions.invoke(
@@ -428,31 +652,50 @@ if ($("deliverySearch")) {
             phone,
             email,
             password,
-            preferred_language
+            preferred_language,
+            registration_no,
+            vehicle_type
           }
         }
       );
 
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
+      if (error) {
+        let details = error.message;
 
-      say("driverMessage", "Driver account created successfully.");
+        if (error.context?.json) {
+          const response = await error.context.json().catch(() => null);
+          details = response?.message || response?.error || details;
+        }
+
+        throw new Error(details);
+      }
+
+      if (data?.success !== true) {
+        throw new Error(data?.message || data?.error || "Driver creation failed.");
+      }
+
+      say("driverMessage", "Driver and vehicle created successfully.");
 
       [
         "driverName",
         "driverPhone",
         "driverEmail",
-        "driverPassword"
-      ].forEach(id => $(id).value = "");
+        "driverPassword",
+        "vehicleRegistration"
+      ].forEach(id => {
+        $(id).value = "";
+      });
+
+      $("vehicleType").value = "";
 
       await refresh();
 
     } catch (error) {
-      console.error("Create driver error:", error);
+      console.error("Add driver error:", error);
 
       say(
         "driverMessage",
-        "Could not add driver: " + (error.message || String(error)),
+        "Could not add driver: " + error.message,
         true
       );
 
@@ -461,7 +704,8 @@ if ($("deliverySearch")) {
     }
   });
 
-  /* CREATE DELIVERY */
+  
+  /* ================= CREATE DELIVERY ================= */
 
   $("createDelivery").addEventListener("click", async () => {
     if (!currentUser) {
@@ -475,6 +719,7 @@ if ($("deliverySearch")) {
       customer_name: $("customerName").value.trim(),
       customer_phone: $("customerPhone").value.trim() || null,
       delivery_address: $("deliveryAddress").value.trim(),
+      notes: $("deliveryNotes").value.trim() || null,
       driver_id: driverId || null,
       created_by: currentUser.id,
       assigned_at: driverId ? new Date().toISOString() : null
@@ -493,19 +738,64 @@ if ($("deliverySearch")) {
     say("deliveryMessage", "Saving delivery...");
 
     try {
-      const { error } = await sb
+      // Save delivery and retrieve its ID
+      const { data: delivery, error } = await sb
         .from("deliveries")
-        .insert(payload);
+        .insert(payload)
+        .select("id")
+        .single();
 
       if (error) throw error;
 
-      say("deliveryMessage", "Delivery created successfully.");
+      // Send push notification if a driver was assigned
+      if (driverId) {
+        say("deliveryMessage", "Delivery created. Sending driver notification...");
+
+        const { data: notification, error: notificationError } =
+          await sb.functions.invoke("notify-driver", {
+            body: {
+              delivery_id: delivery.id
+            }
+          });
+
+        if (notificationError) {
+          console.error("Notification error:", notificationError);
+
+          say(
+            "deliveryMessage",
+            "Delivery created and assigned, but notification failed. Check Firebase configuration.",
+            true
+          );
+
+        } else if (notification?.success === true) {
+          say(
+            "deliveryMessage",
+            "Delivery assigned successfully. Driver notification sent!"
+          );
+
+        } else {
+          say(
+            "deliveryMessage",
+            "Delivery assigned, but notification was not sent: " +
+              (notification?.message || "No FCM token registered.")
+          );
+        }
+
+      } else {
+        say(
+          "deliveryMessage",
+          "Delivery created successfully. No driver assigned."
+        );
+      }
 
       [
         "customerName",
         "customerPhone",
-        "deliveryAddress"
-      ].forEach(id => $(id).value = "");
+        "deliveryAddress",
+        "deliveryNotes"
+      ].forEach(id => {
+        $(id).value = "";
+      });
 
       $("driverSelect").value = "";
 
@@ -525,35 +815,297 @@ if ($("deliverySearch")) {
     }
   });
 
-  /* LOGOUT */
+
+  /* ================= LIVE GPS MAP ================= */
+
+  function initializeMap() {
+    if (map || !window.L) return;
+
+    map = L.map("map").setView([7.8731, 80.7718], 7);
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19
+    }).addTo(map);
+
+    setTimeout(() => map.invalidateSize(), 300);
+  }
+
+  async function loadGPS() {
+    if (!map) initializeMap();
+    if (!map) return;
+
+    const { data, error } = await sb
+      .from("gps_locations")
+      .select(`
+        id,
+        driver_id,
+        latitude,
+        longitude,
+        accuracy_m,
+        speed_kmh,
+        heading,
+        recorded_at,
+        drivers(profiles(full_name,phone))
+      `)
+      .order("recorded_at", { ascending: false })
+      .limit(200);
+
+    if (error) {
+      $("gpsList").textContent = "Could not load GPS: " + error.message;
+      console.error("GPS error:", error);
+      return;
+    }
+
+    // Keep only the newest location for each driver
+    const latestByDriver = new Map();
+
+    (data || []).forEach(location => {
+      if (!latestByDriver.has(location.driver_id)) {
+        latestByDriver.set(location.driver_id, location);
+      }
+    });
+
+    const locations = Array.from(latestByDriver.values());
+
+    gpsMarkers.forEach(marker => map.removeLayer(marker));
+    gpsMarkers = [];
+
+    if (!locations.length) {
+      $("gpsList").textContent = "No driver GPS locations received yet.";
+      return;
+    }
+
+    const validPoints = [];
+
+    locations.forEach(location => {
+      const lat = Number(location.latitude);
+      const lng = Number(location.longitude);
+
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        lat < -90 || lat > 90 ||
+        lng < -180 || lng > 180
+      ) return;
+
+      const name = location.drivers?.profiles?.full_name || "Driver";
+      const phone = location.drivers?.profiles?.phone || "—";
+
+      const marker = L.marker([lat, lng]).addTo(map);
+
+      marker.bindPopup(`
+        <div class="gps-popup">
+          <strong>${esc(name)}</strong><br>
+          Phone: ${esc(phone)}<br>
+          Latitude: ${lat.toFixed(6)}<br>
+          Longitude: ${lng.toFixed(6)}<br>
+          Speed: ${esc(location.speed_kmh ?? "—")} km/h<br>
+          Accuracy: ${esc(location.accuracy_m ?? "—")} m<br>
+          Updated: ${esc(formatDate(location.recorded_at))}
+        </div>
+      `);
+
+      gpsMarkers.push(marker);
+      validPoints.push([lat, lng]);
+    });
+
+    if (validPoints.length === 1) {
+      map.setView(validPoints[0], 15);
+    } else if (validPoints.length > 1) {
+      map.fitBounds(validPoints, { padding: [30, 30] });
+    }
+
+    $("gpsList").innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>DRIVER</th>
+            <th>PHONE</th>
+            <th>LATITUDE</th>
+            <th>LONGITUDE</th>
+            <th>SPEED</th>
+            <th>LAST UPDATE</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${locations.map(location => `
+            <tr>
+              <td>${esc(location.drivers?.profiles?.full_name || "Driver")}</td>
+              <td>${esc(location.drivers?.profiles?.phone || "—")}</td>
+              <td>${esc(location.latitude)}</td>
+              <td>${esc(location.longitude)}</td>
+              <td>${esc(location.speed_kmh ?? "—")} km/h</td>
+              <td>${esc(formatDate(location.recorded_at))}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  /* ================= GPS HISTORY ================= */
+
+async function loadGPSHistory() {
+
+    const driverId = $("historyDriver")?.value || "";
+    const fromDate = $("historyFrom")?.value || "";
+    const toDate = $("historyTo")?.value || "";
+
+    const message = $("historyMessage");
+    const list = $("historyList");
+
+    if (!list || !message) return;
+
+    message.textContent = "Loading GPS history...";
+    list.textContent = "";
+
+    try {
+
+        let query = sb
+            .from("gps_locations")
+            .select(`
+                id,
+                driver_id,
+                latitude,
+                longitude,
+                accuracy_m,
+                speed_kmh,
+                heading,
+                recorded_at,
+                drivers(
+                    profiles(full_name,phone)
+                )
+            `)
+            .order("recorded_at", { ascending: false })
+            .limit(1000);
+
+        if (driverId) {
+            query = query.eq("driver_id", driverId);
+        }
+
+        if (fromDate) {
+            query = query.gte(
+                "recorded_at",
+                new Date(fromDate + "T00:00:00").toISOString()
+            );
+        }
+
+        if (toDate) {
+            const endDate = new Date(toDate + "T00:00:00");
+            endDate.setDate(endDate.getDate() + 1);
+
+            query = query.lt(
+                "recorded_at",
+                endDate.toISOString()
+            );
+        }
+
+        const { data, error } = await query;
+
+        if (error) throw error;
+
+        if (!data || data.length === 0) {
+            message.textContent = "No GPS history found.";
+            list.textContent = "No matching GPS records.";
+            return;
+        }
+
+        message.textContent =
+            `${data.length} GPS records found.`;
+
+        list.innerHTML = `
+            <table>
+                <thead>
+                    <tr>
+                        <th>DRIVER</th>
+                        <th>PHONE</th>
+                        <th>LATITUDE</th>
+                        <th>LONGITUDE</th>
+                        <th>SPEED</th>
+                        <th>ACCURACY</th>
+                        <th>RECORDED AT</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    ${data.map(location => `
+                        <tr>
+                            <td>
+                                ${esc(
+                                    location.drivers?.profiles?.full_name
+                                    || "Driver"
+                                )}
+                            </td>
+
+                            <td>
+                                ${esc(
+                                    location.drivers?.profiles?.phone
+                                    || "—"
+                                )}
+                            </td>
+
+                            <td>${esc(location.latitude)}</td>
+                            <td>${esc(location.longitude)}</td>
+
+                            <td>
+                                ${esc(location.speed_kmh ?? "—")} km/h
+                            </td>
+
+                            <td>
+                                ${esc(location.accuracy_m ?? "—")} m
+                            </td>
+
+                            <td>
+                                ${esc(formatDate(location.recorded_at))}
+                            </td>
+                        </tr>
+                    `).join("")}
+                </tbody>
+            </table>
+        `;
+
+    } catch (error) {
+
+        console.error("GPS history error:", error);
+
+        message.textContent =
+            "Could not load GPS history.";
+
+        list.textContent = error.message;
+    }
+}
+
+$("historySearchBtn")?.addEventListener(
+    "click",
+    loadGPSHistory
+);
+  /* ================= LOGOUT ================= */
 
   $("logoutBtn").addEventListener("click", async () => {
     const button = $("logoutBtn");
     button.disabled = true;
 
-    const { error } = await sb.auth.signOut();
+    try {
+      if (refreshTimer) {
+        clearInterval(refreshTimer);
+        refreshTimer = null;
+      }
 
-    if (error) {
+      const { error } = await sb.auth.signOut();
+
+      if (error) throw error;
+
+      location.reload();
+
+    } catch (error) {
+      console.error("Logout error:", error);
       button.disabled = false;
       alert("Sign out failed: " + error.message);
-      return;
     }
-
-    location.reload();
   });
 
-  /* MOBILE / DESKTOP NAVIGATION */
-
-  document.querySelectorAll(".nav-link").forEach(link => {
-    link.addEventListener("click", () => {
-      document.querySelectorAll(".nav-link")
-        .forEach(item => item.classList.remove("active"));
-
-      link.classList.add("active");
-    });
-  });
-
-  /* EXISTING SESSION */
+  /* ================= SESSION RESTORE ================= */
 
   sb.auth.getSession().then(({ data, error }) => {
     if (error) {

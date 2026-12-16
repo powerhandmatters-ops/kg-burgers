@@ -40,7 +40,7 @@
       </div>
 
       <div class="stats">
-        <article><b id="driverCount">0</b><span>Drivers</span></article>
+        <article><b id="driverCount">0</b><span>Total Drivers</span></article>
         <article><b id="activeCount">0</b><span>On Duty</span></article>
         <article><b id="deliveryCount">0</b><span>Open Deliveries</span></article>
         <article><b id="todayCount">0</b><span>Delivered Today</span></article>
@@ -54,6 +54,18 @@
             <input id="driverPhone" placeholder="Phone">
             <input id="driverEmail" type="email" placeholder="Driver email">
             <input id="driverPassword" type="password" placeholder="Temporary password">
+
+            <input id="vehicleRegistration" placeholder="Vehicle registration number">
+
+            <select id="vehicleType">
+              <option value="">Select vehicle type</option>
+              <option value="Motorcycle">Motorcycle</option>
+              <option value="Three Wheeler">Three Wheeler</option>
+              <option value="Car">Car</option>
+              <option value="Van">Van</option>
+              <option value="Other">Other</option>
+            </select>
+
             <select id="driverLanguage">
               <option value="en">English</option>
               <option value="si">Sinhala</option>
@@ -81,7 +93,10 @@
 
       <section class="panel">
         <div class="toolbar">
-          <h3>Drivers</h3>
+          <div>
+            <h3>Driver Management</h3>
+            <p class="muted">Manage driver accounts and vehicle details.</p>
+          </div>
           <button id="refreshBtn" class="secondary">Refresh</button>
         </div>
         <div class="tableWrap" id="driversList"></div>
@@ -89,8 +104,11 @@
 
       <section class="panel">
         <div class="toolbar">
-          <h3>Deliveries & Reports</h3>
           <div>
+            <h3>Deliveries & Reports</h3>
+            <p class="muted">Filter delivery records by date.</p>
+          </div>
+          <div class="reportControls">
             <input id="fromDate" type="date">
             <input id="toDate" type="date">
             <button id="reportBtn" class="secondary">Filter Report</button>
@@ -102,11 +120,38 @@
 
       <section class="panel">
         <h3>Live Driver GPS</h3>
+        <p class="muted">Latest driver locations received from the app.</p>
         <div id="map"></div>
         <div class="tableWrap" id="gpsList"></div>
       </section>
 
-    </section>
+      <!-- DRIVER GPS HISTORY -->
+<section class="panel">
+    <h2>DRIVER GPS HISTORY</h2>
+
+    <div class="history-controls">
+
+        <select id="historyDriver">
+            <option value="">All Drivers</option>
+        </select>
+        <input
+            type="date"
+            id="historyFrom"
+        >
+        <input
+            type="date"
+            id="historyTo"
+        >
+        <button id="historySearchBtn">
+            SEARCH HISTORY
+        </button>
+    </div>
+    <p id="historyMessage"></p>
+    <div id="historyList">
+        Select a driver or date range to view GPS history.
+    </div>
+</section>
+</section>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
