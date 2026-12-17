@@ -2,6 +2,7 @@
 /* =====================================================
    KG BURGERS ADMIN DASHBOARD
    Supabase + Driver Management + Deliveries + GPS
+   + PAYMENT COLLECTION + EXCEL REPORTS
    ===================================================== */
 
 (() => {
@@ -43,6 +44,7 @@
   let currentUser = null;
   let allDeliveries = [];
   let allDrivers = [];
+  let allPayments = [];
   let isLoading = false;
   let map = null;
   let gpsMarkers = [];
@@ -92,12 +94,34 @@
     return date.toLocaleString();
   };
 
+  const money = value =>
+    "LKR " + Number(value || 0).toLocaleString("en-LK", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+
+  const numberValue = value => {
+    const number = Number(value || 0);
+    return Number.isFinite(number) ? number : 0;
+  };
+
+  const outstanding = delivery =>
+    Math.max(
+      0,
+      numberValue(delivery.amount) -
+      numberValue(delivery.collected_amount)
+    );
+
   const statusLabel = status =>
     esc(String(status || "pending").replace(/_/g, " ").toUpperCase());
 
   function isDriverActive(driver) {
     return driver.is_active === true &&
       driver.profiles?.is_active === true;
+  }
+
+  function csvEscape(value) {
+    return '"' + String(value ?? "").replace(/"/g, '""') + '"';
   }
 
   /* ================= LOGIN ================= */
@@ -180,7 +204,6 @@
 
       if (refreshTimer) clearInterval(refreshTimer);
 
-      // Refresh dashboard data periodically
       refreshTimer = setInterval(async () => {
         if (currentUser && !isLoading) {
           try {
@@ -216,6 +239,7 @@
       await Promise.all([
         loadDrivers(),
         loadDeliveries(),
+        loadPayments(),
         loadActiveDuties(),
         loadGPS()
       ]);
@@ -255,23 +279,23 @@
 
     allDrivers = data || [];
 
-    // Populate GPS history driver filter
-const historyDriver = $("historyDriver");
+    const historyDriver = $("historyDriver");
 
-if (historyDriver) {
-    const selectedDriver = historyDriver.value;
+    if (historyDriver) {
+      const selectedDriver = historyDriver.value;
 
-    historyDriver.innerHTML =
+      historyDriver.innerHTML =
         '<option value="">All Drivers</option>' +
         allDrivers.map(driver => `
-            <option value="${esc(driver.id)}">
-                ${esc(driver.profiles?.full_name || "Driver")}
-                - ${esc(driver.vehicles?.registration_no || "No vehicle")}
-            </option>
+          <option value="${esc(driver.id)}">
+            ${esc(driver.profiles?.full_name || "Driver")}
+            - ${esc(driver.vehicles?.registration_no || "No vehicle")}
+          </option>
         `).join("");
 
-    historyDriver.value = selectedDriver;
-}
+      historyDriver.value = selectedDriver;
+    }
+
     $("driverCount").textContent = allDrivers.length;
 
     const activeDrivers = allDrivers.filter(isDriverActive);
@@ -398,7 +422,6 @@ if (historyDriver) {
       console.error("Driver status error:", error);
       alert("Could not update driver: " + error.message);
       await loadDrivers();
-
     }
   });
 
@@ -437,6 +460,11 @@ if (historyDriver) {
           notes,
           status,
           driver_id,
+          amount,
+          collected_amount,
+          payment_method,
+          payment_status,
+          collected_at,
           created_at,
           delivered_at,
           drivers(profiles(full_name))
@@ -462,6 +490,7 @@ if (historyDriver) {
 
     updateDeliveryStats();
     renderDeliveries();
+    renderPaymentSummary();
   }
 
   function updateDeliveryStats() {
@@ -473,6 +502,7 @@ if (historyDriver) {
       ).length;
 
     const today = new Date();
+
     const todayString = [
       today.getFullYear(),
       String(today.getMonth() + 1).padStart(2, "0"),
@@ -500,7 +530,7 @@ if (historyDriver) {
     $("todayCount").textContent = deliveredToday.length;
   }
 
-  /* ================= DELIVERY REPORT ================= */
+  /* ================= DATE FILTER ================= */
 
   function getFilteredDeliveries() {
     const from = $("fromDate")?.value || "";
@@ -515,6 +545,74 @@ if (historyDriver) {
       return true;
     });
   }
+
+  function getFilteredPayments() {
+    const from = $("fromDate")?.value || "";
+    const to = $("toDate")?.value || "";
+
+    return allPayments.filter(payment => {
+      const date = String(payment.collected_at || "").slice(0, 10);
+
+      if (from && date < from) return false;
+      if (to && date > to) return false;
+
+      return true;
+    });
+  }
+
+  /* ================= PAYMENT TRANSACTIONS ================= */
+
+  async function loadPayments() {
+    let results = [];
+    let start = 0;
+    const pageSize = 1000;
+
+    try {
+      while (true) {
+        const { data, error } = await sb
+          .from("delivery_payments")
+          .select(`
+            id,
+            delivery_id,
+            driver_id,
+            collected_by,
+            amount,
+            payment_method,
+            collected_at
+          `)
+          .order("collected_at", { ascending: false })
+          .range(start, start + pageSize - 1);
+
+        if (error) throw error;
+
+        const page = data || [];
+        results = results.concat(page);
+
+        if (page.length < pageSize) break;
+
+        start += pageSize;
+      }
+
+      allPayments = results;
+      renderPaymentSummary();
+
+      say("paymentReportMessage", "");
+
+    } catch (error) {
+      console.error("Payment loading error:", error);
+
+      allPayments = [];
+      renderPaymentSummary();
+
+      say(
+        "paymentReportMessage",
+        "Could not load payment transactions: " + error.message,
+        true
+      );
+    }
+  }
+
+  /* ================= DELIVERY REPORT ================= */
 
   function renderDeliveries() {
     const filtered = getFilteredDeliveries();
@@ -534,6 +632,10 @@ if (historyDriver) {
             <th>ADDRESS</th>
             <th>DRIVER</th>
             <th>STATUS</th>
+            <th>ORDER AMOUNT</th>
+            <th>COLLECTED</th>
+            <th>OUTSTANDING</th>
+            <th>PAYMENT STATUS</th>
           </tr>
         </thead>
         <tbody>
@@ -545,6 +647,10 @@ if (historyDriver) {
               <td>${esc(delivery.delivery_address)}</td>
               <td>${esc(delivery.drivers?.profiles?.full_name || "Unassigned")}</td>
               <td>${statusLabel(delivery.status)}</td>
+              <td>${esc(money(delivery.amount))}</td>
+              <td>${esc(money(delivery.collected_amount))}</td>
+              <td>${esc(money(outstanding(delivery)))}</td>
+              <td>${statusLabel(delivery.payment_status)}</td>
             </tr>
           `).join("")}
         </tbody>
@@ -552,10 +658,60 @@ if (historyDriver) {
     `;
   }
 
-  $("reportBtn")?.addEventListener("click", renderDeliveries);
+  /* ================= PAYMENT SUMMARY ================= */
 
-  $("fromDate")?.addEventListener("change", renderDeliveries);
-  $("toDate")?.addEventListener("change", renderDeliveries);
+  function renderPaymentSummary() {
+    const payments = getFilteredPayments();
+
+    const totals = {
+      cash: 0,
+      online: 0,
+      card: 0
+    };
+
+    payments.forEach(payment => {
+      const method = String(payment.payment_method || "").toLowerCase();
+
+      if (Object.prototype.hasOwnProperty.call(totals, method)) {
+        totals[method] += numberValue(payment.amount);
+      }
+    });
+
+    const totalCollected =
+      totals.cash + totals.online + totals.card;
+
+    const pendingTotal = getFilteredDeliveries().reduce(
+      (sum, delivery) => sum + outstanding(delivery),
+      0
+    );
+
+    if ($("cashTotal")) $("cashTotal").textContent = money(totals.cash);
+    if ($("onlineTotal")) $("onlineTotal").textContent = money(totals.online);
+    if ($("cardTotal")) $("cardTotal").textContent = money(totals.card);
+
+    if ($("totalCollected")) {
+      $("totalCollected").textContent = money(totalCollected);
+    }
+
+    if ($("pendingTotal")) {
+      $("pendingTotal").textContent = money(pendingTotal);
+    }
+  }
+
+  $("reportBtn")?.addEventListener("click", () => {
+    renderDeliveries();
+    renderPaymentSummary();
+  });
+
+  $("fromDate")?.addEventListener("change", () => {
+    renderDeliveries();
+    renderPaymentSummary();
+  });
+
+  $("toDate")?.addEventListener("change", () => {
+    renderDeliveries();
+    renderPaymentSummary();
+  });
 
   /* ================= CSV EXPORT ================= */
 
@@ -575,12 +731,13 @@ if (historyDriver) {
       "Address",
       "Driver",
       "Status",
+      "Order Amount",
+      "Collected Amount",
+      "Outstanding Amount",
+      "Payment Status",
       "Delivered Date",
       "Notes"
     ];
-
-    const csvEscape = value =>
-      '"' + String(value ?? "").replace(/"/g, '""') + '"';
 
     const lines = [
       headers.map(csvEscape).join(","),
@@ -592,6 +749,10 @@ if (historyDriver) {
         delivery.delivery_address,
         delivery.drivers?.profiles?.full_name || "Unassigned",
         delivery.status,
+        numberValue(delivery.amount),
+        numberValue(delivery.collected_amount),
+        outstanding(delivery),
+        delivery.payment_status,
         delivery.delivered_at,
         delivery.notes
       ].map(csvEscape).join(","))
@@ -607,11 +768,123 @@ if (historyDriver) {
 
     link.href = url;
     link.download = "kg-burgers-delivery-report.csv";
+
     document.body.appendChild(link);
     link.click();
     link.remove();
 
     URL.revokeObjectURL(url);
+  });
+
+  /* ================= EXCEL EXPORT ================= */
+
+  $("excelBtn")?.addEventListener("click", () => {
+    try {
+      if (!window.XLSX) {
+        alert("Excel library is not loaded. Check your internet connection.");
+        return;
+      }
+
+      const deliveries = getFilteredDeliveries();
+      const payments = getFilteredPayments();
+
+      if (!deliveries.length && !payments.length) {
+        alert("No records available for this date range.");
+        return;
+      }
+
+      const deliveryRows = deliveries.map(delivery => ({
+        "Delivery ID": delivery.id,
+        "Created Date": formatDate(delivery.created_at),
+        "Customer": delivery.customer_name,
+        "Phone": delivery.customer_phone || "",
+        "Address": delivery.delivery_address,
+        "Driver": delivery.drivers?.profiles?.full_name || "Unassigned",
+        "Delivery Status": delivery.status,
+        "Order Amount (LKR)": numberValue(delivery.amount),
+        "Collected Amount (LKR)": numberValue(delivery.collected_amount),
+        "Outstanding Amount (LKR)": outstanding(delivery),
+        "Payment Status": delivery.payment_status || "pending",
+        "Last Payment Method": delivery.payment_method || "",
+        "Delivered Date": formatDate(delivery.delivered_at),
+        "Notes": delivery.notes || ""
+      }));
+
+      const paymentRows = payments.map(payment => ({
+        "Payment ID": payment.id,
+        "Delivery ID": payment.delivery_id,
+        "Driver ID": payment.driver_id,
+        "Amount (LKR)": numberValue(payment.amount),
+        "Payment Method": payment.payment_method,
+        "Collected At": formatDate(payment.collected_at)
+      }));
+
+      const totals = {
+        cash: 0,
+        online: 0,
+        card: 0
+      };
+
+      payments.forEach(payment => {
+        const method = String(payment.payment_method || "").toLowerCase();
+
+        if (Object.prototype.hasOwnProperty.call(totals, method)) {
+          totals[method] += numberValue(payment.amount);
+        }
+      });
+
+      const totalCollected =
+        totals.cash + totals.online + totals.card;
+
+      const pendingTotal = deliveries.reduce(
+        (sum, delivery) => sum + outstanding(delivery),
+        0
+      );
+
+      const summaryRows = [
+        { "Payment Type": "Cash", "Amount (LKR)": totals.cash },
+        { "Payment Type": "Online", "Amount (LKR)": totals.online },
+        { "Payment Type": "Card", "Amount (LKR)": totals.card },
+        { "Payment Type": "TOTAL COLLECTED", "Amount (LKR)": totalCollected },
+        { "Payment Type": "PENDING COLLECTION", "Amount (LKR)": pendingTotal }
+      ];
+
+      const workbook = XLSX.utils.book_new();
+
+      const deliverySheet = XLSX.utils.json_to_sheet(deliveryRows);
+      const paymentSheet = XLSX.utils.json_to_sheet(paymentRows);
+      const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+
+      XLSX.utils.book_append_sheet(
+        workbook,
+        deliverySheet,
+        "Delivery Report"
+      );
+
+      XLSX.utils.book_append_sheet(
+        workbook,
+        paymentSheet,
+        "Payment Transactions"
+      );
+
+      XLSX.utils.book_append_sheet(
+        workbook,
+        summarySheet,
+        "Payment Summary"
+      );
+
+      const from = $("fromDate")?.value || "all";
+      const to = $("toDate")?.value || "all";
+
+      XLSX.writeFile(
+        workbook,
+        `KG-Burgers-Report-${from}-to-${to}.xlsx`
+      );
+
+    } catch (error) {
+      console.error("Excel export error:", error);
+      alert("Excel export failed: " + error.message);
+    }
   });
 
   /* ================= ADD DRIVER ================= */
@@ -671,7 +944,9 @@ if (historyDriver) {
       }
 
       if (data?.success !== true) {
-        throw new Error(data?.message || data?.error || "Driver creation failed.");
+        throw new Error(
+          data?.message || data?.error || "Driver creation failed."
+        );
       }
 
       say("driverMessage", "Driver and vehicle created successfully.");
@@ -704,7 +979,6 @@ if (historyDriver) {
     }
   });
 
-  
   /* ================= CREATE DELIVERY ================= */
 
   $("createDelivery").addEventListener("click", async () => {
@@ -714,6 +988,14 @@ if (historyDriver) {
     }
 
     const driverId = $("driverSelect").value;
+    const amountInput = $("deliveryAmount");
+
+    if (!amountInput) {
+      say("deliveryMessage", "Delivery amount input is missing from index.html.", true);
+      return;
+    }
+
+    const amount = Number(amountInput.value);
 
     const payload = {
       customer_name: $("customerName").value.trim(),
@@ -721,6 +1003,7 @@ if (historyDriver) {
       delivery_address: $("deliveryAddress").value.trim(),
       notes: $("deliveryNotes").value.trim() || null,
       driver_id: driverId || null,
+      amount: amount,
       created_by: currentUser.id,
       assigned_at: driverId ? new Date().toISOString() : null
     };
@@ -734,11 +1017,19 @@ if (historyDriver) {
       return;
     }
 
+    if (!Number.isFinite(amount) || amount <= 0) {
+      say(
+        "deliveryMessage",
+        "Enter a valid order amount greater than zero.",
+        true
+      );
+      return;
+    }
+
     setButtonLoading("createDelivery", true, "CREATING DELIVERY...");
     say("deliveryMessage", "Saving delivery...");
 
     try {
-      // Save delivery and retrieve its ID
       const { data: delivery, error } = await sb
         .from("deliveries")
         .insert(payload)
@@ -747,7 +1038,6 @@ if (historyDriver) {
 
       if (error) throw error;
 
-      // Send push notification if a driver was assigned
       if (driverId) {
         say("deliveryMessage", "Delivery created. Sending driver notification...");
 
@@ -792,9 +1082,10 @@ if (historyDriver) {
         "customerName",
         "customerPhone",
         "deliveryAddress",
-        "deliveryNotes"
+        "deliveryNotes",
+        "deliveryAmount"
       ].forEach(id => {
-        $(id).value = "";
+        if ($(id)) $(id).value = "";
       });
 
       $("driverSelect").value = "";
@@ -814,7 +1105,6 @@ if (historyDriver) {
       setButtonLoading("createDelivery", false);
     }
   });
-
 
   /* ================= LIVE GPS MAP ================= */
 
@@ -857,7 +1147,6 @@ if (historyDriver) {
       return;
     }
 
-    // Keep only the newest location for each driver
     const latestByDriver = new Map();
 
     (data || []).forEach(location => {
@@ -946,8 +1235,7 @@ if (historyDriver) {
 
   /* ================= GPS HISTORY ================= */
 
-async function loadGPSHistory() {
-
+  async function loadGPSHistory() {
     const driverId = $("historyDriver")?.value || "";
     const fromDate = $("historyFrom")?.value || "";
     const toDate = $("historyTo")?.value || "";
@@ -961,125 +1249,97 @@ async function loadGPSHistory() {
     list.textContent = "";
 
     try {
+      let query = sb
+        .from("gps_locations")
+        .select(`
+          id,
+          driver_id,
+          latitude,
+          longitude,
+          accuracy_m,
+          speed_kmh,
+          heading,
+          recorded_at,
+          drivers(profiles(full_name,phone))
+        `)
+        .order("recorded_at", { ascending: false })
+        .limit(1000);
 
-        let query = sb
-            .from("gps_locations")
-            .select(`
-                id,
-                driver_id,
-                latitude,
-                longitude,
-                accuracy_m,
-                speed_kmh,
-                heading,
-                recorded_at,
-                drivers(
-                    profiles(full_name,phone)
-                )
-            `)
-            .order("recorded_at", { ascending: false })
-            .limit(1000);
+      if (driverId) {
+        query = query.eq("driver_id", driverId);
+      }
 
-        if (driverId) {
-            query = query.eq("driver_id", driverId);
-        }
+      if (fromDate) {
+        query = query.gte(
+          "recorded_at",
+          new Date(fromDate + "T00:00:00").toISOString()
+        );
+      }
 
-        if (fromDate) {
-            query = query.gte(
-                "recorded_at",
-                new Date(fromDate + "T00:00:00").toISOString()
-            );
-        }
+      if (toDate) {
+        const endDate = new Date(toDate + "T00:00:00");
+        endDate.setDate(endDate.getDate() + 1);
 
-        if (toDate) {
-            const endDate = new Date(toDate + "T00:00:00");
-            endDate.setDate(endDate.getDate() + 1);
+        query = query.lt(
+          "recorded_at",
+          endDate.toISOString()
+        );
+      }
 
-            query = query.lt(
-                "recorded_at",
-                endDate.toISOString()
-            );
-        }
+      const { data, error } = await query;
 
-        const { data, error } = await query;
+      if (error) throw error;
 
-        if (error) throw error;
+      if (!data || data.length === 0) {
+        message.textContent = "No GPS history found.";
+        list.textContent = "No matching GPS records.";
+        return;
+      }
 
-        if (!data || data.length === 0) {
-            message.textContent = "No GPS history found.";
-            list.textContent = "No matching GPS records.";
-            return;
-        }
+      message.textContent = `${data.length} GPS records found.`;
 
-        message.textContent =
-            `${data.length} GPS records found.`;
-
-        list.innerHTML = `
-            <table>
-                <thead>
-                    <tr>
-                        <th>DRIVER</th>
-                        <th>PHONE</th>
-                        <th>LATITUDE</th>
-                        <th>LONGITUDE</th>
-                        <th>SPEED</th>
-                        <th>ACCURACY</th>
-                        <th>RECORDED AT</th>
-                    </tr>
-                </thead>
-
-                <tbody>
-                    ${data.map(location => `
-                        <tr>
-                            <td>
-                                ${esc(
-                                    location.drivers?.profiles?.full_name
-                                    || "Driver"
-                                )}
-                            </td>
-
-                            <td>
-                                ${esc(
-                                    location.drivers?.profiles?.phone
-                                    || "—"
-                                )}
-                            </td>
-
-                            <td>${esc(location.latitude)}</td>
-                            <td>${esc(location.longitude)}</td>
-
-                            <td>
-                                ${esc(location.speed_kmh ?? "—")} km/h
-                            </td>
-
-                            <td>
-                                ${esc(location.accuracy_m ?? "—")} m
-                            </td>
-
-                            <td>
-                                ${esc(formatDate(location.recorded_at))}
-                            </td>
-                        </tr>
-                    `).join("")}
-                </tbody>
-            </table>
-        `;
+      list.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>DRIVER</th>
+              <th>PHONE</th>
+              <th>LATITUDE</th>
+              <th>LONGITUDE</th>
+              <th>SPEED</th>
+              <th>ACCURACY</th>
+              <th>RECORDED AT</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${data.map(location => `
+              <tr>
+                <td>${esc(location.drivers?.profiles?.full_name || "Driver")}</td>
+                <td>${esc(location.drivers?.profiles?.phone || "—")}</td>
+                <td>${esc(location.latitude)}</td>
+                <td>${esc(location.longitude)}</td>
+                <td>${esc(location.speed_kmh ?? "—")} km/h</td>
+                <td>${esc(location.accuracy_m ?? "—")} m</td>
+                <td>${esc(formatDate(location.recorded_at))}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
 
     } catch (error) {
+      console.error("GPS history error:", error);
 
-        console.error("GPS history error:", error);
-
-        message.textContent =
-            "Could not load GPS history.";
-
-        list.textContent = error.message;
+      message.textContent = "Could not load GPS history.";
+      list.textContent = error.message;
     }
-}
+  }
 
-$("historySearchBtn")?.addEventListener(
+  $("historySearchBtn")?.addEventListener(
     "click",
     loadGPSHistory
-);
+  );
+
   /* ================= LOGOUT ================= */
 
   $("logoutBtn").addEventListener("click", async () => {

@@ -5,9 +5,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KG BURGERS | Admin</title>
+
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 </head>
+
 <body>
   <main class="app-shell">
 
@@ -20,15 +22,19 @@
       </div>
     </section>
 
+    <!-- ADMIN LOGIN -->
     <section id="loginCard" class="panel login">
       <h2>ADMIN LOGIN</h2>
       <p class="muted">Welcome back. Sign in to continue.</p>
+
       <input id="email" type="email" placeholder="Admin email">
       <input id="password" type="password" placeholder="Password">
+
       <button id="loginBtn">SIGN IN</button>
       <p id="message"></p>
     </section>
 
+    <!-- DASHBOARD -->
     <section id="dashboard" class="hidden">
 
       <div class="toolbar">
@@ -39,16 +45,36 @@
         <button id="logoutBtn" class="secondary">Sign out</button>
       </div>
 
+      <!-- MAIN STATISTICS -->
       <div class="stats">
-        <article><b id="driverCount">0</b><span>Total Drivers</span></article>
-        <article><b id="activeCount">0</b><span>On Duty</span></article>
-        <article><b id="deliveryCount">0</b><span>Open Deliveries</span></article>
-        <article><b id="todayCount">0</b><span>Delivered Today</span></article>
+        <article>
+          <b id="driverCount">0</b>
+          <span>Total Drivers</span>
+        </article>
+
+        <article>
+          <b id="activeCount">0</b>
+          <span>On Duty</span>
+        </article>
+
+        <article>
+          <b id="deliveryCount">0</b>
+          <span>Open Deliveries</span>
+        </article>
+
+        <article>
+          <b id="todayCount">0</b>
+          <span>Delivered Today</span>
+        </article>
       </div>
 
+      <!-- DRIVER AND DELIVERY FORMS -->
       <div class="grid">
+
+        <!-- ADD DRIVER -->
         <section class="panel">
           <h3>Add Driver</h3>
+
           <div class="formgrid">
             <input id="driverName" placeholder="Full name">
             <input id="driverPhone" placeholder="Phone">
@@ -71,92 +97,170 @@
               <option value="si">Sinhala</option>
             </select>
           </div>
+
           <button id="addDriverBtn">ADD DRIVER</button>
           <p id="driverMessage"></p>
         </section>
 
+        <!-- CREATE DELIVERY -->
         <section class="panel">
           <h3>Create Delivery</h3>
+
           <div class="formgrid">
             <input id="customerName" placeholder="Customer name">
             <input id="customerPhone" placeholder="Phone">
             <input id="deliveryAddress" placeholder="Delivery address">
+
             <textarea id="deliveryNotes" placeholder="Order notes"></textarea>
+
+            <!-- ORDER PRICE -->
+            <input
+              id="deliveryAmount"
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="Order price (LKR)"
+            >
+
             <select id="driverSelect">
               <option value="">Unassigned</option>
             </select>
           </div>
+
           <button id="createDelivery">CREATE DELIVERY</button>
           <p id="deliveryMessage"></p>
         </section>
+
       </div>
 
+      <!-- DRIVER MANAGEMENT -->
       <section class="panel">
         <div class="toolbar">
           <div>
             <h3>Driver Management</h3>
             <p class="muted">Manage driver accounts and vehicle details.</p>
           </div>
+
           <button id="refreshBtn" class="secondary">Refresh</button>
         </div>
+
         <div class="tableWrap" id="driversList"></div>
       </section>
 
+      <!-- DELIVERY REPORTS -->
       <section class="panel">
+
         <div class="toolbar">
           <div>
             <h3>Deliveries & Reports</h3>
-            <p class="muted">Filter delivery records by date.</p>
+            <p class="muted">Filter delivery and payment records by date.</p>
           </div>
+
           <div class="reportControls">
             <input id="fromDate" type="date">
             <input id="toDate" type="date">
-            <button id="reportBtn" class="secondary">Filter Report</button>
-            <button id="csvBtn" class="secondary">Export CSV</button>
+
+            <button id="reportBtn" class="secondary">
+              Filter Report
+            </button>
+
+            <button id="csvBtn" class="secondary">
+              Export CSV
+            </button>
+
+            <button id="excelBtn" class="secondary">
+              Export Excel
+            </button>
           </div>
         </div>
+
+        <!-- PAYMENT SUMMARY -->
+        <h3>Payment Summary</h3>
+
+        <div class="stats payment-stats">
+
+          <article>
+            <b id="cashTotal">LKR 0.00</b>
+            <span>Cash Collected</span>
+          </article>
+
+          <article>
+            <b id="onlineTotal">LKR 0.00</b>
+            <span>Online Collected</span>
+          </article>
+
+          <article>
+            <b id="cardTotal">LKR 0.00</b>
+            <span>Card Collected</span>
+          </article>
+
+          <article>
+            <b id="totalCollected">LKR 0.00</b>
+            <span>Total Collected</span>
+          </article>
+
+          <article>
+            <b id="pendingTotal">LKR 0.00</b>
+            <span>Pending Collections</span>
+          </article>
+
+        </div>
+
+        <p id="paymentReportMessage" class="muted"></p>
+
+        <!-- DELIVERY TABLE -->
         <div class="tableWrap" id="deliveriesList"></div>
+
       </section>
 
+      <!-- LIVE DRIVER GPS -->
       <section class="panel">
         <h3>Live Driver GPS</h3>
         <p class="muted">Latest driver locations received from the app.</p>
+
         <div id="map"></div>
+
         <div class="tableWrap" id="gpsList"></div>
       </section>
 
       <!-- DRIVER GPS HISTORY -->
-<section class="panel">
-    <h2>DRIVER GPS HISTORY</h2>
+      <section class="panel">
+        <h2>DRIVER GPS HISTORY</h2>
 
-    <div class="history-controls">
+        <div class="history-controls">
 
-        <select id="historyDriver">
+          <select id="historyDriver">
             <option value="">All Drivers</option>
-        </select>
-        <input
-            type="date"
-            id="historyFrom"
-        >
-        <input
-            type="date"
-            id="historyTo"
-        >
-        <button id="historySearchBtn">
+          </select>
+
+          <input type="date" id="historyFrom">
+          <input type="date" id="historyTo">
+
+          <button id="historySearchBtn">
             SEARCH HISTORY
-        </button>
-    </div>
-    <p id="historyMessage"></p>
-    <div id="historyList">
-        Select a driver or date range to view GPS history.
-    </div>
-</section>
-</section>
+          </button>
+
+        </div>
+
+        <p id="historyMessage"></p>
+
+        <div id="historyList">
+          Select a driver or date range to view GPS history.
+        </div>
+      </section>
+
+    </section>
   </main>
 
+  <!-- LIBRARIES -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Excel export library -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
   <script src="config.js"></script>
   <script src="app.js"></script>
+
 </body>
 </html>

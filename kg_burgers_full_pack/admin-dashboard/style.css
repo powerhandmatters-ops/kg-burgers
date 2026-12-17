@@ -178,6 +178,7 @@ button.success {
   border: 1px solid var(--line);
   border-radius: 13px;
   padding: 22px;
+  min-width: 0;
 }
 
 .stats b {
@@ -185,11 +186,42 @@ button.success {
   font-size: 31px;
   color: var(--gold);
   margin-bottom: 8px;
+  overflow-wrap: anywhere;
 }
 
 .stats span {
   color: var(--muted);
 }
+
+/* PAYMENT SUMMARY */
+
+.payment-stats {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-top: 15px;
+  margin-bottom: 18px;
+}
+
+.payment-stats article {
+  border-top: 3px solid var(--gold);
+  background: linear-gradient(145deg, #1c1c1c, #111);
+  padding: 20px 16px;
+}
+
+.payment-stats b {
+  font-size: 23px;
+  line-height: 1.4;
+}
+
+.payment-stats span {
+  font-size: 13px;
+}
+
+#paymentReportMessage {
+  min-height: 18px;
+  margin: 8px 0 16px;
+}
+
+/* FORMS */
 
 .grid {
   display: grid;
@@ -202,6 +234,8 @@ button.success {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+
+/* TABLES */
 
 .tableWrap {
   width: 100%;
@@ -263,6 +297,8 @@ td {
   font-size: 11px;
 }
 
+/* REPORT CONTROLS */
+
 .reportControls {
   display: flex;
   align-items: center;
@@ -273,6 +309,20 @@ td {
 .reportControls input {
   width: 150px;
 }
+
+/* EXCEL BUTTON */
+
+#excelBtn {
+  background: #183d27;
+  color: #9be4b1;
+  border: 1px solid #34744b;
+}
+
+#excelBtn:hover {
+  background: #245a37;
+}
+
+/* MAP */
 
 #map {
   width: 100%;
@@ -291,11 +341,64 @@ td {
   display: none !important;
 }
 
+/* MESSAGES */
+
 #message,
 #driverMessage,
 #deliveryMessage {
   color: var(--gold);
   min-height: 18px;
+}
+
+/* GPS HISTORY */
+
+.history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 18px 0;
+  align-items: center;
+}
+
+.history-controls select,
+.history-controls input {
+  background: #111;
+  color: #fff;
+  border: 1px solid #b68b22;
+  border-radius: 6px;
+  padding: 11px;
+  min-width: 150px;
+}
+
+.history-controls button {
+  background: #eab82f;
+  color: #111;
+  border: none;
+  border-radius: 6px;
+  padding: 12px 18px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.history-controls button:hover {
+  background: #ffd45c;
+}
+
+#historyMessage {
+  color: #eab82f;
+  margin: 10px 0;
+}
+
+#historyList {
+  overflow-x: auto;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 1100px) {
+  .payment-stats {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
 @media (max-width: 750px) {
@@ -309,6 +412,14 @@ td {
 
   .stats {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .payment-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .payment-stats b {
+    font-size: 19px;
   }
 
   .formgrid {
@@ -335,46 +446,18 @@ td {
   .reportControls input {
     width: 100%;
   }
-}
-/* GPS HISTORY */
 
-.history-controls {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin: 18px 0;
-    align-items: center;
-}
+  .reportControls button {
+    flex: 1;
+  }
 
-.history-controls select,
-.history-controls input {
-    background: #111;
-    color: #fff;
-    border: 1px solid #b68b22;
-    border-radius: 6px;
-    padding: 11px;
-    min-width: 150px;
+  .panel {
+    padding: 16px;
+  }
 }
 
-.history-controls button {
-    background: #eab82f;
-    color: #111;
-    border: none;
-    border-radius: 6px;
-    padding: 12px 18px;
-    font-weight: bold;
-    cursor: pointer;
-}
-
-.history-controls button:hover {
-    background: #ffd45c;
-}
-
-#historyMessage {
-    color: #eab82f;
-    margin: 10px 0;
-}
-
-#historyList {
-    overflow-x: auto;
+@media (max-width: 380px) {
+  .payment-stats {
+    grid-template-columns: 1fr;
+  }
 }
