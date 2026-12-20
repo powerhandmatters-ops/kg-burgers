@@ -1,0 +1,9 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  publish = "admin-dashboard"
+
+[[redirects]]
+  from = "/admin-dashboard/"
+  to = "/"
+  status = 302
