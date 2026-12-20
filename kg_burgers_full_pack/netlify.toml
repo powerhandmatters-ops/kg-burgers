@@ -1,0 +1,4 @@
+
+[build]
+  base = "kg_burgers_full_pack"
+  publish = "admin-dashboard"
