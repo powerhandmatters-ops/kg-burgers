@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101010">
+  <title>KG BURGERS | Admin Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+  <script src="config.js"></script>
+  <style>
+    .kg-logo {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .brand-mark:has(.kg-logo) {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .location-link-box {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: end;
+      margin: 10px 0 14px;
+    }
+    .location-link-box label {
+      min-width: 0;
+    }
+    .location-help {
+      grid-column: 1 / -1;
+      margin: 0;
+      font-size: 12px;
+      opacity: .75;
+    }
+    @media(max-width: 520px) {
+      .location-link-box {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- LOGIN -->
+<section id="loginCard" class="login-screen">
+  <div class="login-box">
+    <div class="brand-mark">
+      <img src="assets/kg_burgers_logo.jpg"
+           alt="KG BURGERS"
+           class="kg-logo">
+    </div>
+
+    <p class="eyebrow">KG BURGERS</p>
+    <h1>Admin Portal</h1>
+    <p class="muted">Sign in to manage your business</p>
+
+    <form id="loginForm">
+      <label>Email</label>
+      <input id="email" type="email" placeholder="Admin email" required>
+
+      <label>Password</label>
+      <input id="password" type="password" placeholder="Password" required>
+
+      <button id="loginBtn" class="btn primary full" type="submit">Sign In</button>
+      <p id="message" class="message"></p>
+    </form>
+  </div>
+</section>
+
+  <!-- DASHBOARD -->
+  <!-- DASHBOARD -->
+<div id="dashboard" class="app-shell" style="display:none">
+
+  <aside class="sidebar">
+
+    <div class="side-brand">
+      <div class="brand-mark small">
+        <img
+          src="assets/kg_burgers_logo.jpg"
+          alt="KG BURGERS Logo"
+          class="kg-logo"
+        >
+      </div>
+
+      <div class="side-brand-text">
+        <strong>KG BURGERS</strong>
+        <small>ADMIN PANEL</small>
+      </div>
+    </div>
+      <div class="side-label">MAIN MENU</div>
+      <nav class="side-nav">
+        <button class="nav-link active" data-section="overview"><span>▦</span> Overview</button>
+        <button class="nav-link" data-section="drivers"><span>♙</span> Drivers</button>
+        <button class="nav-link" data-section="deliveries"><span>▣</span> Deliveries</button>
+        <button class="nav-link" data-section="payments"><span>＄</span> Payments</button>
+        <button class="nav-link" data-section="accounts"><span>▤</span> Daily Accounts</button>
+        <button class="nav-link" data-section="handovers"><span>⇄</span> Cash Handovers</button>
+        <button class="nav-link" data-section="expenses"><span>▧</span> Driver Expenses</button>
+        <button class="nav-link" data-section="tracking"><span>⌖</span> Live Tracking</button>
+        <button class="nav-link" data-section="history"><span>◷</span> GPS History</button>
+        <button class="nav-link" data-section="archive"><span>▱</span> Archived Orders</button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="admin-label">SIGNED IN AS</div>
+        <strong id="adminName">Administrator</strong>
+        <button id="logoutBtn" class="btn logout full" type="button">↪ Sign Out</button>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">KG BURGERS MANAGEMENT</p>
+          <h1 id="pageTitle">Overview</h1>
+        </div>
+        <button id="refreshBtn" class="btn secondary" type="button">↻ Refresh</button>
+      </header>
+
+      <!-- OVERVIEW -->
+      <section id="section-overview" class="page-section active">
+        <div class="welcome-row">
+          <div>
+            <h2>Business Overview</h2>
+            <p class="muted">Monitor your delivery operations at a glance.</p>
+          </div>
+          <span class="live-pill">● SYSTEM ONLINE</span>
+        </div>
+
+        <div class="stats-grid">
+          <article class="stat-card"><span>Total Drivers</span><strong id="driverCount">0</strong><small>Registered drivers</small></article>
+          <article class="stat-card"><span>Active Drivers</span><strong id="activeCount">0</strong><small>Currently enabled</small></article>
+          <article class="stat-card"><span>Active Orders</span><strong id="deliveryCount">0</strong><small>Non-archived orders</small></article>
+          <article class="stat-card"><span>Today's Orders</span><strong id="todayCount">0</strong><small>Created today</small></article>
+        </div>
+
+        <div class="panel">
+          <div class="panel-heading"><div><h2>Quick Actions</h2><p class="muted">Manage your daily operations</p></div></div>
+          <div class="quick-grid">
+            <button class="quick-action" data-go="drivers">＋<span>Register Driver</span></button>
+            <button class="quick-action" data-go="deliveries">＋<span>Create Delivery</span></button>
+            <button class="quick-action" data-go="tracking">⌖<span>Live Tracking</span></button>
+            <button class="quick-action" data-go="payments">＄<span>Payment Reports</span></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- DRIVERS -->
+      <section id="section-drivers" class="page-section">
+        <div class="section-intro"><h2>Driver Management</h2><p class="muted">Register, activate and deactivate drivers.</p></div>
+        <div class="two-column">
+          <div class="panel">
+            <h2>Register New Driver</h2>
+            <form id="driverForm" class="form-grid">
+              <label>Full Name<input id="driverName" required placeholder="Driver name"></label>
+              <label>Phone Number<input id="driverPhone" required placeholder="07XXXXXXXX"></label>
+              <label>Email Address<input id="driverEmail" type="email" required placeholder="driver@email.com"></label>
+              <label>Password<input id="driverPassword" type="password" required placeholder="Temporary password"></label>
+              <label>Vehicle Registration<input id="vehicleRegistration" required placeholder="ABC-1234"></label>
+              <label>Vehicle Type
+                <select id="vehicleType" required>
+                  <option value="">Select vehicle</option>
+                  <option value="Motorcycle">Motorcycle</option>
+                  <option value="Scooter">Scooter</option>
+                  <option value="Three Wheeler">Three Wheeler</option>
+                  <option value="Car">Car</option>
+                  <option value="Van">Van</option>
+                </select>
+              </label>
+              <label>Preferred Language
+                <select id="driverLanguage">
+                  <option value="en">English</option>
+                  <option value="si">Sinhala</option>
+                  <option value="ta">Tamil</option>
+                </select>
+              </label>
+              <button id="addDriverBtn" class="btn primary full span-all" type="submit">＋ Create Driver</button>
+              <p id="driverMessage" class="message span-all"></p>
+            </form>
+          </div>
+          <div class="panel">
+            <div class="panel-heading"><h2>Registered Drivers</h2></div>
+            <div id="driversList" class="card-list"><p class="muted">Loading drivers...</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DELIVERIES -->
+      <section id="section-deliveries" class="page-section">
+        <div class="section-intro"><h2>Create Delivery</h2><p class="muted">Assign a new customer order to a driver.</p></div>
+        <div class="panel">
+          <form id="deliveryForm" class="form-grid">
+            <label>Customer Name<input id="customerName" required></label>
+            <label>Customer Phone<input id="customerPhone" required></label>
+            <label class="span-all">Delivery Address<input id="deliveryAddress" required placeholder="Enter full delivery address"></label>
+            <label>Delivery Amount (Rs.)<input id="deliveryAmount" type="number" min="0" step="0.01"></label>
+            <label>Assign Driver<select id="driverSelect" required><option value="">Select Driver</option></select></label>
+            <label>Expected Delivery Time<input id="expectedDeliveryAt" type="datetime-local"></label>
+            <label class="span-all">Delivery Notes<textarea id="deliveryNotes" rows="2"></textarea></label>
+
+            <div class="span-all">
+              <p class="field-title">Customer Google Maps Location</p>
+              <div class="location-link-box">
+                <label>
+                  Paste Customer's Google Maps Link
+                  <input id="customerLocationLink" type="url"
+                    placeholder="Paste Google Maps link here">
+                </label>
+                <button id="applyLocationLinkBtn" class="btn primary" type="button">Use Location</button>
+                <p id="locationLinkMessage" class="location-help muted">
+                  Paste the full Google Maps link sent by the customer, then press Use Location.
+                </p>
+              </div>
+
+              <p class="field-title">Or Select Customer Location on Map</p>
+              <div id="customerMap" class="map customer-map"></div>
+              <div class="form-grid coordinate-grid">
+                <label>Latitude<input id="customerLatitude" readonly></label>
+                <label>Longitude<input id="customerLongitude" readonly></label>
+              </div>
+            </div>
+
+            <label class="check-label span-all"><input id="isTestDelivery" type="checkbox"> Mark as test delivery</label>
+            <button id="createDelivery" class="btn primary span-all" type="submit">＋ Create & Assign Delivery</button>
+            <p id="deliveryMessage" class="message span-all"></p>
+          </form>
+        </div>
+        <div class="panel">
+          <h2>Active Deliveries</h2>
+          <div id="deliveriesList" class="card-grid"><p class="muted">No deliveries loaded.</p></div>
+        </div>
+      </section>
+
+      <!-- PAYMENTS -->
+      <section id="section-payments" class="page-section">
+        <div class="section-intro"><h2>Payment Reports</h2><p class="muted">Review driver collections and outstanding balances.</p></div>
+        <div class="filter-bar">
+          <label>From<input id="fromDate" type="date"></label>
+          <label>To<input id="toDate" type="date"></label>
+          <button id="reportBtn" class="btn primary" type="button">Generate Report</button>
+          <button id="csvBtn" class="btn secondary" type="button">Export CSV</button>
+          <button id="excelBtn" class="btn secondary" type="button">Export Excel</button>
+        </div>
+        <p id="paymentReportMessage" class="message"></p>
+        <div class="stats-grid payment-stats">
+          <article class="stat-card"><span>Cash</span><strong id="cashTotal">Rs. 0.00</strong></article>
+          <article class="stat-card"><span>Card</span><strong id="cardTotal">Rs. 0.00</strong></article>
+          <article class="stat-card"><span>Online</span><strong id="onlineTotal">Rs. 0.00</strong></article>
+          <article class="stat-card"><span>Total Collected</span><strong id="totalCollected">Rs. 0.00</strong></article>
+          <article class="stat-card warning-stat"><span>Outstanding</span><strong id="pendingTotal">Rs. 0.00</strong></article>
+        </div>
+        <div class="panel"><h2>Payment History</h2><div id="paymentHistoryList" class="card-list"></div></div>
+      </section>
+
+      <!-- DAILY ACCOUNTS -->
+      <section id="section-accounts" class="page-section">
+        <div class="section-intro"><h2>Daily Accounts</h2><p class="muted">Driver duty accounts and business totals.</p></div>
+        <div class="filter-bar">
+          <label>Date<input id="accountsDate" type="date"></label>
+          <label>Search Driver<input id="accountsSearch" placeholder="Driver name"></label>
+          <button id="accountsSearchBtn" class="btn primary" type="button">Search</button>
+          <button id="accountsExcelBtn" class="btn secondary" type="button">Export Excel</button>
+        </div>
+        <p id="accountsMessage" class="message"></p>
+        <div id="businessAccountsSummary" class="panel"></div>
+        <div class="panel"><h2>Driver Daily Accounts</h2><div id="dailyAccountsList" class="card-list"></div></div>
+      </section>
+
+      <!-- HANDOVERS -->
+      <section id="section-handovers" class="page-section">
+        <div class="section-intro"><h2>Cash Handovers</h2><p class="muted">Verify completed driver duty handovers.</p></div>
+        <div id="handoverList" class="card-grid"></div>
+      </section>
+
+      <!-- EXPENSES -->
+      <section id="section-expenses" class="page-section">
+        <div class="section-intro"><h2>Driver Expenses</h2><p class="muted">Review expenses and attached receipts.</p></div>
+        <div class="filter-bar">
+          <label>From<input id="expenseFrom" type="date"></label>
+          <label>To<input id="expenseTo" type="date"></label>
+          <button id="expensesSearchBtn" class="btn primary" type="button">Search</button>
+          <button id="expensesExcelBtn" class="btn secondary" type="button">Export Excel</button>
+        </div>
+        <p id="expensesMessage" class="message"></p>
+        <div id="expensesList" class="card-grid"></div>
+      </section>
+
+      <!-- LIVE TRACKING -->
+      <section id="section-tracking" class="page-section">
+        <div class="section-intro"><h2>Live Driver Tracking</h2><p class="muted">Latest GPS positions received from drivers.</p></div>
+        <button id="gpsRefreshBtn" class="btn secondary" type="button">↻ Refresh Locations</button>
+        <div class="tracking-layout">
+          <div id="map" class="map live-map"></div>
+          <div class="panel tracking-list"><h2>Driver Locations</h2><div id="gpsList" class="card-list"></div></div>
+        </div>
+      </section>
+
+      <!-- GPS HISTORY -->
+      <section id="section-history" class="page-section">
+        <div class="section-intro"><h2>GPS History</h2><p class="muted">View a driver's recorded route.</p></div>
+        <div class="filter-bar">
+          <label>Driver<select id="historyDriver"><option value="">Select Driver</option></select></label>
+          <label>From<input id="historyFrom" type="date"></label>
+          <label>To<input id="historyTo" type="date"></label>
+          <button id="historySearchBtn" class="btn primary" type="button">Show Route</button>
+        </div>
+        <p id="historyMessage" class="message"></p>
+        <div id="historyMap" class="map history-map"></div>
+        <div class="panel"><h2>GPS Records</h2><div id="historyList" class="card-list"></div></div>
+      </section>
+
+      <!-- ARCHIVE -->
+      <section id="section-archive" class="page-section">
+        <div class="section-intro"><h2>Archived Orders</h2><p class="muted">Archived orders are retained and can be restored.</p></div>
+        <div class="panel"><div id="archivedDeliveriesList" class="card-grid"></div></div>
+      </section>
+
+      <footer class="footer">KG BURGERS ADMIN PANEL · MANAGEMENT SYSTEM</footer>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    window.kgMapsReady = function () {
+      if (typeof window.initGoogleMaps === "function") {
+        window.initGoogleMaps();
+      }
+    };
+
+    (function loadMaps() {
+      const key = window.KG_CONFIG?.googleMapsApiKey || window.KG_CONFIG?.mapsApiKey;
+      if (!key) {
+        console.warn("Google Maps API key is missing from config.js");
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://maps.googleapis.com/maps/api/js?key=" +
+        encodeURIComponent(key) + "&callback=kgMapsReady";
+      script.async = true;
+      script.defer = true;
+      script.onerror = () => console.error("Google Maps failed to load.");
+      document.head.appendChild(script);
+    })();
+  </script>
+</body>
+</html>
